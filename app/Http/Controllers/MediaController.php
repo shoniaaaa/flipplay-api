@@ -2,59 +2,154 @@
 
 namespace App\Http\Controllers;
 
-use App\Http\Requests\StoreMediaRequest;
-use App\Http\Resources\MediaResource;
 use App\Models\Media;
+use App\Http\Requests\StoreMediaRequest;
+use App\Http\Requests\UpdateMediaRequest;
+use App\Http\Resources\MediaResource;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 
 class MediaController extends Controller
 {
-    // GET /api/media?title=&type=&genre=&sort=score
-    public function index(Request $request)
-    {
-        $media = Media::query()
-            ->withCount('users')
-            ->search($request->query('title'))
-            ->ofType($request->query('type'))
-            ->ofGenre($request->query('genre'))
-            ->when(
-                $request->query('sort') === 'score',
-                fn ($q) => $q->orderByDesc('score'),
-                fn ($q) => $q->orderBy('id')
-            )
-            ->paginate(10)
-            ->withQueryString();
+    // ======================================
+    // PUBLIC: MENAMPILKAN SEMUA MEDIA
+    // ======================================
 
-        return MediaResource::collection($media);
+    public function index()
+    {
+        $media = Media::with('users')->get();
+
+        return MediaResource::collection($media)
+            ->additional([
+                'success' => true
+            ]);
     }
 
-    // GET /api/media/{media}  -> detail + pengguna yang memasukkannya ke koleksi
-    public function show(Media $media)
+    // ======================================
+    // CREATOR: MENAMPILKAN MEDIA MILIKNYA
+    // ======================================
+
+    public function creatorIndex(Request $request)
     {
-        return new MediaResource($media->load('users'));
+        $media = Media::with('users')
+            ->where('creator_id', $request->user()->id)
+            ->get();
+
+        return MediaResource::collection($media)
+            ->additional([
+                'success' => true
+            ]);
     }
 
-    // POST /api/media
+    // ======================================
+    // CREATOR: MENAMBAHKAN MEDIA
+    // ======================================
+
     public function store(StoreMediaRequest $request)
     {
-        $media = Media::create($request->validated());
+        $data = $request->validated();
 
-        return (new MediaResource($media))->response()->setStatusCode(201);
+        if ($request->hasFile('cover_image')) {
+            $data['cover_url'] = $request->file('cover_image')
+                ->store('covers', 'public');
+        }
+
+        unset($data['cover_image']);
+
+        $media = new Media();
+        $media->fill($data);
+        $media->creator_id = $request->user()->id;
+        $media->save();
+
+        return (new MediaResource($media))
+            ->additional([
+                'success' => true,
+                'message' => 'Media berhasil ditambahkan'
+            ])
+            ->response()
+            ->setStatusCode(201);
     }
 
-    // PATCH /api/media/{media}
-    public function update(StoreMediaRequest $request, Media $media)
-    {
-        $media->update($request->validated());
+    // ======================================
+    // PUBLIC: MENAMPILKAN SATU MEDIA
+    // ======================================
 
-        return new MediaResource($media);
+    public function show(string $id)
+    {
+        $media = Media::with('users')->findOrFail($id);
+
+        return (new MediaResource($media))
+            ->additional([
+                'success' => true
+            ]);
     }
 
-    // DELETE /api/media/{media}
-    public function destroy(Media $media)
-    {
-        $media->delete(); // baris pivot ikut terhapus (cascadeOnDelete)
+    // ======================================
+    // CREATOR: MENGEDIT MEDIA MILIKNYA
+    // ======================================
 
-        return response()->json(['message' => 'Media berhasil dihapus']);
+    public function update(UpdateMediaRequest $request, string $id)
+    {
+        $media = Media::where('creator_id', $request->user()->id)
+            ->findOrFail($id);
+
+        $data = $request->validated();
+
+        if ($request->hasFile('cover_image')) {
+            if (
+                $media->cover_url &&
+                !str_starts_with($media->cover_url, 'http://') &&
+                !str_starts_with($media->cover_url, 'https://')
+            ) {
+                Storage::disk('public')->delete($media->cover_url);
+            }
+
+            $data['cover_url'] = $request->file('cover_image')
+                ->store('covers', 'public');
+
+        } elseif (array_key_exists('cover_url', $data)) {
+            if (
+                $media->cover_url &&
+                !str_starts_with($media->cover_url, 'http://') &&
+                !str_starts_with($media->cover_url, 'https://')
+            ) {
+                Storage::disk('public')->delete($media->cover_url);
+            }
+        }
+
+        unset($data['cover_image']);
+
+        $media->update($data);
+
+        return (new MediaResource($media))
+            ->additional([
+                'success' => true,
+                'message' => 'Media berhasil diperbarui'
+            ]);
+    }
+
+    // ======================================
+    // CREATOR: MENGHAPUS MEDIA MILIKNYA
+    // ======================================
+
+    public function destroy(Request $request, string $id)
+    {
+        $media = Media::where('creator_id', $request->user()->id)
+            ->findOrFail($id);
+
+        if (
+            $media->cover_url &&
+            !str_starts_with($media->cover_url, 'http://') &&
+            !str_starts_with($media->cover_url, 'https://')
+        ) {
+            Storage::disk('public')->delete($media->cover_url);
+        }
+
+        $media->delete();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Media berhasil dihapus'
+        ]);
     }
 }

@@ -2,22 +2,44 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
-use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Tymon\JWTAuth\Contracts\JWTSubject;
 
-class User extends Authenticatable
+class User extends Authenticatable implements JWTSubject
 {
     use HasFactory, Notifiable;
 
+    public function media(): BelongsToMany
+    {
+        return $this->belongsToMany(Media::class)
+                    ->withTimestamps();
+    }
+
+    // Identitas pengguna untuk JWT
+    public function getJWTIdentifier()
+    {
+        return $this->getKey();
+    }
+
+    // Custom claims JWT
+    public function getJWTCustomClaims(): array
+    {
+        return [];
+    }
+
     protected $fillable = [
-        'name', 'email', 'password', 'plan',
+        'name',
+        'email',
+        'password',
+        'role',
     ];
 
     protected $hidden = [
-        'password', 'remember_token',
+        'password',
+        'remember_token',
     ];
 
     protected function casts(): array
@@ -26,21 +48,5 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
         ];
-    }
-
-    // ===== Relationship: koleksi media milik pengguna =====
-    public function media(): BelongsToMany
-    {
-        return $this->belongsToMany(Media::class, 'media_user')
-            ->withPivot('is_watched')
-            ->withTimestamps();
-    }
-
-    // Setara getCollectionLimit() di Modul 3: Free = 5, Premium = 100
-    protected function collectionLimit(): Attribute
-    {
-        return Attribute::make(
-            get: fn () => $this->plan === 'Premium' ? 100 : 5,
-        );
     }
 }

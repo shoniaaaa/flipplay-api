@@ -3,62 +3,37 @@
 namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
 class StoreMediaRequest extends FormRequest
 {
-    // PENTING: default hasil make:request adalah false -> semua request ditolak (403)
     public function authorize(): bool
     {
         return true;
     }
 
-    // Movie selalu 1 episode
-    protected function prepareForValidation(): void
-    {
-        if ($this->input('type') === 'movie') {
-            $this->merge(['episodes' => 1]);
-        }
-    }
-
     public function rules(): array
     {
-        // POST = semua wajib; PATCH/PUT = hanya field yang dikirim yang divalidasi
-        $required = $this->isMethod('POST') ? 'required' : 'sometimes';
-        $isCreate = $this->isMethod('POST');
-
         return [
-            'title' => [
-                $required, 'string', 'max:255',
-                // saat update, abaikan baris milik media itu sendiri
-                Rule::unique('media', 'title')->ignore($this->route('media')),
-            ],
-            'type' => [$required, Rule::in(['tv', 'movie'])],
-            'score' => [$required, 'numeric', 'between:0,10'],
-            'year' => [$required, 'integer', 'between:1900,' . (date('Y') + 1)],
-            'genres' => [$required, 'array', 'min:1'],
-            'genres.*' => ['string', 'max:50'],
-            'episodes' => ['sometimes', 'integer', 'min:1'],
-            'minutes_per_episode' => [
-                Rule::requiredIf(fn () => $isCreate && $this->input('type') === 'movie'),
-                'integer', 'min:1',
-            ],
+            'title' => 'required|string|max:255|unique:media,title',
+            'type' => 'required|string',
+            'genre' => 'nullable|string',
+            'synopsis' => 'nullable|string',
+            'cover_url' => 'nullable|url',
+            'cover_image' => 'nullable|image|mimes:jpg,jpeg,png|max:2048',
+            'release_year' => 'nullable|integer',
         ];
     }
 
     public function messages(): array
     {
         return [
-            'title.required' => 'Judul media wajib diisi',
-            'title.unique' => 'Judul media sudah ada',
-            'type.required' => 'Tipe media wajib diisi',
-            'type.in' => 'Tipe media harus tv atau movie',
-            'score.required' => 'Skor wajib diisi',
-            'score.between' => 'Skor harus di antara 0 sampai 10',
-            'year.required' => 'Tahun rilis wajib diisi',
-            'genres.required' => 'Genre wajib diisi minimal satu',
-            'genres.array' => 'Genre harus berupa array',
-            'minutes_per_episode.required' => 'Durasi (menit) wajib diisi untuk movie',
+            'title.required' => 'Judul media wajib diisi.',
+            'title.unique' => 'Judul media sudah digunakan. Silakan gunakan judul lain.',
+            'title.string' => 'Judul media harus berupa teks.',
+            'title.max' => 'Judul media maksimal 255 karakter.',
+            'cover_image.image' => 'File thumbnail harus berupa gambar.',
+            'cover_image.mimes' => 'Thumbnail hanya boleh JPG, JPEG, atau PNG.',
+            'cover_image.max' => 'Ukuran thumbnail maksimal 2 MB.',
         ];
     }
 }
